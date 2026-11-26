@@ -33,7 +33,7 @@ type Session struct {
 const sessionColumns = `s.id, s.lot_id, s.plate, s.entry_lane_id, s.exit_lane_id,
 	s.space_id, s.tariff_version_id, s.entered_at, s.exited_at, s.monthly_pass_valid`
 
-func scanSession(row *sql.Row) (Session, error) {
+func scanSession(row interface{ Scan(...any) error }) (Session, error) {
 	var s Session
 	err := row.Scan(&s.ID, &s.LotID, &s.Plate, &s.EntryLaneID, &s.ExitLaneID, &s.SpaceID, &s.TariffVersionID,
 		&s.EnteredAt, &s.ExitedAt, &s.MonthlyPassValid)

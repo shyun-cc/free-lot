@@ -18,7 +18,7 @@ curl -fsS http://127.0.0.1:8080/api/v1/lots \
   -d '{"code":"NORTH","name":"North Lot","timeZone":"UTC"}'
 ```
 
-Compose applies migrations to PostgreSQL 18 before starting the API on loopback. Keep the administrator token for subsequent requests. See the [deployment guide and PostgreSQL 17 upgrade steps](docs/deployment.md) and the [API user manual](docs/api.md), both in Simplified Chinese.
+Compose applies migrations to PostgreSQL 18 before serving both web apps and the API on loopback. Open `http://127.0.0.1:8080/admin/` and enter the administrator token. Drivers open `http://127.0.0.1:8080/owner/` with their plate and the token issued by the operator. The [web user guide](docs/web.md) walks through the demo in Simplified Chinese. See the [deployment guide and PostgreSQL 17 upgrade steps](docs/deployment.md) and the [API user manual](docs/api.md), both in Simplified Chinese.
 
 ## Develop
 
@@ -28,6 +28,8 @@ Use Go 1.25.7 or later and a C compiler for the migration library. For an existi
 go run ./cmd/free-lot migrate
 go run ./cmd/free-lot serve
 ```
+
+Install Node.js 24 and run `npm ci` and `npm run dev` from `web/`. The development server proxies `/api` to local port 8080. Run `npm run lint`, `npm run typecheck`, and `npm run build` for frontend checks. To serve the production pages from a standalone Go process, set `FREE_LOT_WEB_DIR` to the absolute path of the built `web/dist` directory.
 
 Run `go vet ./...` and `go test ./...`. To include PostgreSQL integration tests, point `FREE_LOT_TEST_DATABASE_URL` at a disposable PostgreSQL 18 database.
 

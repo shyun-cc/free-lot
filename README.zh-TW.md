@@ -18,7 +18,7 @@ curl -fsS http://127.0.0.1:8080/api/v1/lots \
   -d '{"code":"NORTH","name":"北區停車場","timeZone":"Asia/Taipei"}'
 ```
 
-Compose 先遷移 PostgreSQL 18，再於本機迴路位址啟動 API。請保留管理員憑證供後續請求使用。請參閱[部署指南與 PostgreSQL 17 升級步驟](docs/deployment.md)及 [API 使用手冊](docs/api.md)，兩份文件均為簡體中文。
+Compose 先遷移 PostgreSQL 18，再於本機迴路位址啟動網頁和 API。開啟 `http://127.0.0.1:8080/admin/` 並輸入管理員憑證。車主可進入 `http://127.0.0.1:8080/owner/`，使用營運方提供的車牌及憑證。試用方式請參閱[網頁使用手冊](docs/web.md)。請參閱[部署指南與 PostgreSQL 17 升級步驟](docs/deployment.md)及 [API 使用手冊](docs/api.md)，兩份文件均為簡體中文。
 
 ## 開發
 
@@ -28,6 +28,8 @@ Compose 先遷移 PostgreSQL 18，再於本機迴路位址啟動 API。請保留
 go run ./cmd/free-lot migrate
 go run ./cmd/free-lot serve
 ```
+
+安裝 Node.js 24 後，在 `web/` 執行 `npm ci` 和 `npm run dev`。開發伺服器將 `/api` 轉送至本機 8080 連接埠。前端檢查為 `npm run lint`、`npm run typecheck` 和 `npm run build`。直接執行 Go 服務並提供正式網頁時，請將 `FREE_LOT_WEB_DIR` 設為建置產生的 `web/dist` 絕對路徑。
 
 執行 `go vet ./...` 和 `go test ./...`。使用暫用 PostgreSQL 18 資料庫並設定 `FREE_LOT_TEST_DATABASE_URL` 後，測試也會涵蓋資料庫整合情境。
 

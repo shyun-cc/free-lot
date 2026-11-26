@@ -22,12 +22,14 @@ const (
 	gate     role = "gate"
 	charger  role = "charging"
 	reporter role = "reporter"
+	owner    role = "owner"
 )
 
 type credential struct {
 	Token  string   `json:"token"`
 	Role   role     `json:"role"`
 	LotIDs []string `json:"lotIds"`
+	Plate  string   `json:"plate,omitempty"`
 }
 
 type access map[[sha256.Size]byte]credential
@@ -49,8 +51,13 @@ func loadAccess(adminToken, scopedJSON string) (access, error) {
 	}
 	for _, entry := range scoped {
 		if !validToken(entry.Token) || len(entry.LotIDs) == 0 ||
-			!slices.Contains([]role{operator, gate, charger, reporter}, entry.Role) {
+			!slices.Contains([]role{operator, gate, charger, reporter, owner}, entry.Role) {
 			return nil, errors.New("invalid scoped credential")
+		}
+		entry.Plate = dbutil.Plate(entry.Plate)
+		if (entry.Role == owner && (len(entry.LotIDs) != 1 || !dbutil.Text(entry.Plate, 32))) ||
+			(entry.Role != owner && entry.Plate != "") {
+			return nil, errors.New("invalid owner credential scope")
 		}
 		for _, id := range entry.LotIDs {
 			if !dbutil.ValidID(id) {
@@ -68,6 +75,7 @@ func loadAccess(adminToken, scopedJSON string) (access, error) {
 }
 
 func (a access) authenticate(r *ghttp.Request) (credential, bool) {
+	r.Response.Header().Set("Cache-Control", "no-store")
 	scheme, token, _ := strings.Cut(r.Header.Get("Authorization"), " ")
 	if strings.EqualFold(scheme, "Bearer") && token != "" {
 		if entry, ok := a[sha256.Sum256([]byte(token))]; ok {

@@ -2,3 +2,5 @@
 /.env
 /.env.*
 /coverage.out
+/web/node_modules/
+/web/dist/

@@ -24,6 +24,7 @@ type api struct {
 	lots            *parking.Store
 	access          access
 	chargingEnabled bool
+	demoPayments    bool
 }
 
 func (a api) bind(server *ghttp.Server) {
@@ -35,6 +36,7 @@ func (a api) bind(server *ghttp.Server) {
 	server.BindHandler("DELETE:/api/v1/lots/:lotID", a.access.require(a.deleteLot))
 	server.BindHandler("GET:/api/v1/lots/:lotID/spaces", a.access.require(a.listSpaces, operator))
 	a.bindBusiness(server)
+	a.bindWebAPI(server)
 }
 
 func (a api) health(r *ghttp.Request) {

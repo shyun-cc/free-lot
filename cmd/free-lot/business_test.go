@@ -113,7 +113,11 @@ func TestPostgresBusinessAPI(t *testing.T) {
 	north, south := createLot("NORTH", "CNY"), createLot("SOUTH", "USD")
 	n, s := "/lots/"+north, "/lots/"+south
 	adminKey, gateKey, reportKey, chargerKey := strings.Repeat("a", 32), strings.Repeat("b", 32), strings.Repeat("c", 32), strings.Repeat("d", 32)
+	operatorKey, ownerKey, otherOwnerKey := strings.Repeat("e", 32), strings.Repeat("f", 32), strings.Repeat("g", 32)
 	scoped, err := json.Marshal([]credential{
+		{Token: operatorKey, Role: operator, LotIDs: []string{north}},
+		{Token: ownerKey, Role: owner, LotIDs: []string{north}, Plate: " test-1 "},
+		{Token: otherOwnerKey, Role: owner, LotIDs: []string{north}, Plate: "TEST-2"},
 		{Token: gateKey, Role: gate, LotIDs: []string{north}},
 		{Token: reportKey, Role: reporter, LotIDs: []string{north}},
 		{Token: chargerKey, Role: charger, LotIDs: []string{north}},
@@ -125,7 +129,7 @@ func TestPostgresBusinessAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	app := api{db: db, lots: parkingStore, access: access, chargingEnabled: true}
+	app := api{db: db, lots: parkingStore, access: access, chargingEnabled: true, demoPayments: true}
 	a := serveTestAPI(t, app, "charging-on")
 	post := func(path string, input any) string {
 		t.Helper()
@@ -156,6 +160,8 @@ func TestPostgresBusinessAPI(t *testing.T) {
 	nTariff := post(n+"/tariff-versions", tariff(early.Add(-time.Hour), 100))
 	post(s+"/tariff-versions", tariff(early.Add(-time.Hour), 200))
 	post(s+"/monthly-passes", map[string]any{"plate": "TEST-1", "validFrom": early, "validUntil": now})
+	post(n+"/monthly-passes", map[string]any{"plate": "TEST-1", "validFrom": now.Add(time.Hour), "validUntil": now.Add(24 * time.Hour)})
+	post(n+"/monthly-passes", map[string]any{"plate": "TEST-2", "validFrom": early, "validUntil": now})
 
 	entry := parking.Entry{EventID: "event-1", LaneID: nLane, Plate: "test-1", OccurredAt: early}
 	apiCall[any](t, a, "POST", s+"/gate/entries", gateKey, entry, 403)
@@ -218,6 +224,58 @@ func TestPostgresBusinessAPI(t *testing.T) {
 	if q.ChargingMinutes != 30 || q.DueMinor != 500 || q.DiscountMinor != 200 {
 		t.Fatalf("unexpected discounted quote: %+v", q)
 	}
+	operatorIdentity := apiCall[webAccess](t, a, "GET", "/access/me", operatorKey, nil, 200)
+	ownerIdentity := apiCall[webAccess](t, a, "GET", "/access/me", ownerKey, nil, 200)
+	if len(operatorIdentity.Lots) != 1 || operatorIdentity.Lots[0].ID != north ||
+		len(ownerIdentity.Lots) != 1 || ownerIdentity.Lots[0].ID != north ||
+		operatorIdentity.DemoPayments || !ownerIdentity.DemoPayments || ownerIdentity.Plate != "TEST-1" {
+		t.Fatalf("unexpected identities: %+v %+v", operatorIdentity, ownerIdentity)
+	}
+	apiCall[any](t, a, "GET", "/lots", operatorKey, nil, 403)
+	type activePage struct {
+		Items   []parking.Session
+		HasMore bool
+	}
+	active := apiCall[activePage](t, a, "GET", n+"/sessions?plate=test-1&page=1", operatorKey, nil, 200)
+	if len(active.Items) != 1 || active.Items[0].ID != nSession.ID || active.HasMore {
+		t.Fatalf("unexpected active sessions: %+v", active)
+	}
+	apiCall[any](t, a, "GET", s+"/sessions", operatorKey, nil, 403)
+	apiCall[any](t, a, "GET", n+"/gate/events", ownerKey, nil, 403)
+	apiCall[any](t, a, "GET", s+"/owner/parking", ownerKey, nil, 403)
+	apiCall[any](t, a, "GET", n+"/owner/parking", adminKey, nil, 403)
+	empty := apiCall[*parking.OwnerBill](t, a, "GET", n+"/owner/parking", otherOwnerKey, nil, 200)
+	if empty != nil {
+		t.Fatalf("unexpected other owner's bill: %+v", empty)
+	}
+	passes := apiCall[[]parking.PassInput](t, a, "GET", n+"/owner/monthly-passes", ownerKey, nil, 200)
+	if len(passes) != 1 || passes[0].Plate != "TEST-1" || !passes[0].ValidFrom.Equal(now.Add(time.Hour)) {
+		t.Fatalf("unexpected owner's passes: %+v", passes)
+	}
+	bill := apiCall[parking.OwnerBill](t, a, "GET", n+"/owner/parking", ownerKey, nil, 200)
+	if bill.SessionID != nSession.ID || bill.GrossMinor != q.GrossMinor || bill.DueMinor != q.DueMinor ||
+		bill.ChargingMinutes != q.ChargingMinutes || bill.ChargingWh != 5000 {
+		t.Fatalf("unexpected owner's bill: %+v", bill)
+	}
+	payment := demoPayment{
+		SessionID: bill.SessionID, QuotedAt: bill.QuotedAt, GrossMinor: &bill.GrossMinor,
+		DueMinor: &bill.DueMinor, ChargingMinutes: &bill.ChargingMinutes, ChargingWh: &bill.ChargingWh,
+	}
+	apiCall[any](t, a, "POST", n+"/owner/demo-payment", otherOwnerKey, payment, 409)
+	expired := payment
+	expired.QuotedAt = now.Add(-6 * time.Minute)
+	apiCall[any](t, a, "POST", n+"/owner/demo-payment", ownerKey, expired, 409)
+	changedPayment := payment
+	changedPayment.DueMinor = new(int64)
+	apiCall[any](t, a, "POST", n+"/owner/demo-payment", ownerKey, changedPayment, 409)
+	confirmation := apiCall[map[string]string](t, a, "POST", n+"/owner/demo-payment", ownerKey, payment, 200)
+	if confirmation["status"] != "simulated" {
+		t.Fatalf("unexpected demo confirmation: %+v", confirmation)
+	}
+	stillActive := apiCall[activePage](t, a, "GET", n+"/sessions", operatorKey, nil, 200)
+	if len(stillActive.Items) != 1 || stillActive.Items[0].ID != nSession.ID {
+		t.Fatalf("demo payment unexpectedly changed active sessions: %+v", stillActive)
+	}
 	wrong := confirm(q)
 	wrong.ReceivedMinor = new(int64)
 	apiCall[any](t, a, "POST", n+"/gate/exit-confirmations", gateKey, wrong, 409)
@@ -262,6 +320,14 @@ func TestPostgresBusinessAPI(t *testing.T) {
 	if after.ID != nSession.ID || after.ExitedAt == nil {
 		t.Fatalf("closed entry replay: %+v", after)
 	}
+	type eventPage struct{ Items []parking.GateEvent }
+	records := apiCall[eventPage](t, a, "GET", n+"/gate/events?plate=TEST-1", operatorKey, nil, 200)
+	if len(records.Items) != 2 || records.Items[0].Direction != "exit" ||
+		records.Items[0].SessionID != nSession.ID || records.Items[0].LaneCode != "G1" ||
+		records.Items[1].EventID != entry.EventID {
+		t.Fatalf("unexpected gate records: %+v", records)
+	}
+	apiCall[any](t, a, "POST", n+"/owner/demo-payment", ownerKey, payment, 409)
 	var redeemed, events int
 	if err := db.QueryRowContext(ctx, `SELECT
 		(SELECT count(*) FROM charging_redemptions WHERE lot_id = $1 AND session_id = $2 AND source_order_id = 'settled-1'),
@@ -270,8 +336,10 @@ func TestPostgresBusinessAPI(t *testing.T) {
 	}
 
 	app.chargingEnabled = false
+	app.demoPayments = false
 	off := serveTestAPI(t, app, "charging-off")
 	apiCall[any](t, off, "POST", n+"/charging/settled-orders", chargerKey, order, 404)
+	apiCall[any](t, off, "POST", n+"/owner/demo-payment", ownerKey, payment, 404)
 	sq := apiCall[parking.ExitQuote](t, off, "POST", s+"/gate/exit-quotes", adminKey, parking.ExitRequest{SessionID: sSession.ID, LaneID: sLane}, 201)
 	if sq.DueMinor != 0 || sq.ChargingMinutes != 0 || sq.Currency != "USD" || sq.GrossMinor != 1400 {
 		t.Fatalf("south monthly pass and disabled charging: %+v", sq)

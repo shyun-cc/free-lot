@@ -15,6 +15,7 @@ title: API 使用手册
 | `gate` | 授权车场的道闸入场、出口报价、出口确认和停车会话 |
 | `charging` | 向授权车场提交已结算订单 |
 | `reporter` | 授权车场的汇总报表 |
+| `owner` | 车主本人在凭据指定车场的账单、月卡和演示缴费 |
 
 凭据在部署时配置，见[部署指南](deployment.md)。缺少有效凭据返回 HTTP 401，超出权限范围返回 403。资源不存在或属于另一个车场时，按当前车场查询会返回 404。业务状态冲突返回 409。
 
@@ -62,3 +63,12 @@ title: API 使用手册
 请求 `GET /api/v1/reports/summary?from=<RFC3339>&until=<RFC3339>`。统计窗口包含 `from` 且不包含 `until`。可重复追加 `lotId` 参数筛选指定车场；省略时返回凭据可访问的全部车场。传入未授权的车场会返回 403。
 
 报表按车辆实际入场和确认出口的时间分别统计进、出车流。金额使用已确认的报价，按车场列出优惠前费额 `grossMinor`、减免 `discountMinor`、优惠后应收 `receivableMinor` 和实收 `receivedMinor`。跨车场金额按币种分别汇总。
+
+
+## 网页查询接口
+
+管理员、`operator` 和 `owner` 可调用 `GET /api/v1/access/me` 查看凭据角色与授权车场。
+
+- 管理员和 `operator` 在车场路径下用 `GET /sessions` 查在场车辆，用 `GET /gate/events` 查入场和已确认出场记录。可传 `plate` 精确匹配以及从 1 开始的 `page`。响应包含 `items` 和 `hasMore`，每页最多 50 条。
+- 车主在车场路径下用 `GET /owner/parking` 查看自己的在场账单。无在场车辆时返回 JSON `null`。`GET /owner/monthly-passes` 查看本车牌月卡。
+- 实例启用演示缴费时，车主可向 `POST /owner/demo-payment` 提交该账单的 `sessionId`、`quotedAt`、`grossMinor`、`dueMinor`、`chargingMinutes` 与 `chargingWh`。确认成功后返回 `status: "simulated"` 与 `confirmedAt`。报价过期或金额变化时请刷新账单。实际收费结场由可信出口适配器处理。
