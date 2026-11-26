@@ -2,31 +2,25 @@ package parking
 
 import (
 	"context"
-	"database/sql"
 	"errors"
-	"fmt"
-	"os"
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/stdlib"
-	"github.com/shyun-cc/shw-gf-lib/migrate"
 
-	"github.com/shyun-cc/free-lot/migrations"
+	"github.com/shyun-cc/free-lot/internal/testdb"
 )
 
 func TestLotInput(t *testing.T) {
-	got, err := (LotInput{" north ", " North Lot ", " Asia/Shanghai "}).validate()
-	if err != nil || got != (LotInput{"NORTH", "North Lot", "Asia/Shanghai"}) {
+	got, err := (LotInput{" north ", " North Lot ", " Asia/Shanghai ", ""}).validate()
+	if err != nil || got != (LotInput{"NORTH", "North Lot", "Asia/Shanghai", ""}) {
 		t.Fatalf("validate = %#v, %v", got, err)
 	}
 	for _, input := range []LotInput{
-		{"NORTH/1", "North Lot", "UTC"},
-		{"NORTH", " ", "UTC"},
-		{"NORTH", "North Lot", "Local"},
-		{"NORTH", "North Lot", "Unknown/Zone"},
+		{"NORTH/1", "North Lot", "UTC", ""},
+		{"NORTH", " ", "UTC", ""},
+		{"NORTH", "North Lot", "Local", ""},
+		{"NORTH", "North Lot", "Unknown/Zone", ""},
 	} {
 		if _, err := input.validate(); err != ErrInvalidLot {
 			t.Errorf("validate(%#v) error = %v", input, err)
@@ -37,13 +31,13 @@ func TestLotInput(t *testing.T) {
 func TestPostgresLotIsolation(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	db := isolatedDB(t, ctx)
+	db := testdb.Open(t, ctx)
 	store := NewStore(db)
-	north, err := store.Create(ctx, LotInput{"NORTH", "North Lot", "UTC"})
+	north, err := store.Create(ctx, LotInput{"NORTH", "North Lot", "UTC", ""})
 	if err != nil {
 		t.Fatal(err)
 	}
-	south, err := store.Create(ctx, LotInput{"SOUTH", "South Lot", "UTC"})
+	south, err := store.Create(ctx, LotInput{"SOUTH", "South Lot", "UTC", ""})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,45 +107,4 @@ func assertPGCode(t *testing.T, err error, want string) {
 	if !errors.As(err, &pgErr) || pgErr.Code != want {
 		t.Fatalf("error = %v; want PostgreSQL code %s", err, want)
 	}
-}
-
-func isolatedDB(t *testing.T, ctx context.Context) *sql.DB {
-	t.Helper()
-	dsn := os.Getenv("FREE_LOT_TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("FREE_LOT_TEST_DATABASE_URL is not set")
-	}
-	cfg, err := pgx.ParseConfig(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	admin := stdlib.OpenDB(*cfg)
-	t.Cleanup(func() { _ = admin.Close() })
-
-	schema := fmt.Sprintf("free_lot_test_%d", time.Now().UnixNano())
-	if _, err := admin.ExecContext(ctx, "CREATE SCHEMA "+schema); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if _, err := admin.ExecContext(ctx, "DROP SCHEMA "+schema+" CASCADE"); err != nil {
-			t.Error(err)
-		}
-	})
-
-	cfg.RuntimeParams["search_path"] = schema
-	db := stdlib.OpenDB(*cfg)
-	t.Cleanup(func() { _ = db.Close() })
-	migrator, err := migrate.New(migrate.Config{
-		FS: migrations.Files, Dialect: migrate.DialectPostgres,
-		DB: func() (*sql.DB, error) { return db, nil },
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := migrator.Up(ctx); err != nil {
-		t.Fatal(err)
-	}
-	return db
 }

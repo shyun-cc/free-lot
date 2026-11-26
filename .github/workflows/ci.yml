@@ -17,7 +17,7 @@ jobs:
       GOWORK: 'off'
     services:
       postgres:
-        image: postgres:17-alpine
+        image: postgres:18-alpine
         env:
           POSTGRES_USER: free_lot
           POSTGRES_DB: free_lot

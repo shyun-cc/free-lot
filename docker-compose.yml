@@ -1,12 +1,12 @@
 services:
   db:
-    image: postgres:17-alpine
+    image: postgres:18-alpine
     environment:
       POSTGRES_USER: free_lot
       POSTGRES_DB: free_lot
       POSTGRES_HOST_AUTH_METHOD: trust
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - pgdata18:/var/lib/postgresql
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "free_lot", "-d", "free_lot"]
       interval: 2s
@@ -29,6 +29,9 @@ services:
     environment:
       DATABASE_URL: postgres://free_lot@db:5432/free_lot?sslmode=disable
       HTTP_ADDR: 0.0.0.0:8080
+      FREE_LOT_ADMIN_TOKEN: ${FREE_LOT_ADMIN_TOKEN:-}
+      FREE_LOT_SCOPED_TOKENS: ${FREE_LOT_SCOPED_TOKENS:-}
+      FREE_LOT_CHARGING_ENABLED: ${FREE_LOT_CHARGING_ENABLED:-false}
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -40,4 +43,4 @@ networks:
     internal: true
   http:
 volumes:
-  pgdata:
+  pgdata18:

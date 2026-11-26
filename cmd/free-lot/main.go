@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log"
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/gogf/gf/v2/net/ghttp"
@@ -49,6 +50,18 @@ func run(args []string) error {
 		return migrator.Up(ctx)
 	}
 
+	credentials, err := loadAccess(os.Getenv("FREE_LOT_ADMIN_TOKEN"), os.Getenv("FREE_LOT_SCOPED_TOKENS"))
+	if err != nil {
+		return err
+	}
+	var chargingEnabled bool
+	if value := os.Getenv("FREE_LOT_CHARGING_ENABLED"); value != "" {
+		chargingEnabled, err = strconv.ParseBool(value)
+		if err != nil {
+			return errors.New("FREE_LOT_CHARGING_ENABLED must be true or false")
+		}
+	}
+
 	addr := os.Getenv("HTTP_ADDR")
 	if addr == "" {
 		addr = "127.0.0.1:8080"
@@ -57,7 +70,7 @@ func run(args []string) error {
 	server.SetAddr(addr)
 	server.SetClientMaxBodySize(16 * 1024)
 	server.SetDumpRouterMap(false)
-	api{db: db, lots: parking.NewStore(db)}.bind(server)
+	api{db: db, lots: parking.NewStore(db), access: credentials, chargingEnabled: chargingEnabled}.bind(server)
 	server.Run()
 	return nil
 }

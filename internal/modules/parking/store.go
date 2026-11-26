@@ -11,12 +11,14 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/shyun-cc/free-lot/internal/dbutil"
 )
 
 var (
 	ErrInvalidLot = errors.New("invalid lot code, name or time zone")
 	ErrNotFound   = errors.New("parking resource not found")
 	ErrConflict   = errors.New("lot code already exists or the lot is in use")
+	currencyCode  = regexp.MustCompile(`^[A-Z]{3}$`)
 	lotCode       = regexp.MustCompile(`^[A-Z0-9][A-Z0-9_-]{0,31}$`)
 )
 
@@ -24,14 +26,17 @@ type LotInput struct {
 	Code     string `json:"code"`
 	Name     string `json:"name"`
 	TimeZone string `json:"timeZone"`
+	Currency string `json:"currency,omitempty"`
 }
 
 func (input LotInput) validate() (LotInput, error) {
 	input.Code = strings.ToUpper(strings.TrimSpace(input.Code))
 	input.Name = strings.TrimSpace(input.Name)
 	input.TimeZone = strings.TrimSpace(input.TimeZone)
+	input.Currency = strings.ToUpper(strings.TrimSpace(input.Currency))
 	if !lotCode.MatchString(input.Code) || input.Name == "" || utf8.RuneCountInString(input.Name) > 120 ||
-		strings.ContainsRune(input.Name, 0) || input.TimeZone == "" || input.TimeZone == "Local" {
+		strings.ContainsRune(input.Name, 0) || input.TimeZone == "" || input.TimeZone == "Local" ||
+		(input.Currency != "" && !currencyCode.MatchString(input.Currency)) {
 		return LotInput{}, ErrInvalidLot
 	}
 	if _, err := time.LoadLocation(input.TimeZone); err != nil {
@@ -59,7 +64,7 @@ func NewStore(db *sql.DB) *Store {
 	return &Store{db: db}
 }
 
-const lotColumns = "id, code, name, time_zone, created_at"
+const lotColumns = "id, code, name, time_zone, currency, created_at"
 
 func (s *Store) Create(ctx context.Context, input LotInput) (Lot, error) {
 	input, err := input.validate()
@@ -67,8 +72,8 @@ func (s *Store) Create(ctx context.Context, input LotInput) (Lot, error) {
 		return Lot{}, err
 	}
 	return scanLot(s.db.QueryRowContext(ctx, `
-		INSERT INTO parking_lots (code, name, time_zone) VALUES ($1, $2, $3) RETURNING `+lotColumns,
-		input.Code, input.Name, input.TimeZone))
+		INSERT INTO parking_lots (code, name, time_zone, currency) VALUES ($1, $2, $3, COALESCE(NULLIF($4, ''), 'CNY')) RETURNING `+lotColumns,
+		input.Code, input.Name, input.TimeZone, input.Currency))
 }
 
 func (s *Store) List(ctx context.Context) ([]Lot, error) {
@@ -98,9 +103,19 @@ func (s *Store) Update(ctx context.Context, id string, input LotInput) (Lot, err
 	if err != nil {
 		return Lot{}, err
 	}
-	return scanLot(s.db.QueryRowContext(ctx, `
-		UPDATE parking_lots SET code = $2, name = $3, time_zone = $4 WHERE id = $1 RETURNING `+lotColumns,
-		id, input.Code, input.Name, input.TimeZone))
+	return dbutil.LotTransaction(ctx, s.db, id, func(tx *sql.Tx) (Lot, error) {
+		current, err := scanLot(tx.QueryRowContext(ctx, "SELECT "+lotColumns+" FROM parking_lots WHERE id = $1", id))
+		if err != nil {
+			return Lot{}, err
+		}
+		if input.Currency != "" && input.Currency != current.Currency {
+			return Lot{}, dbutil.ErrConflict
+		}
+		return scanLot(tx.QueryRowContext(ctx, `
+		UPDATE parking_lots SET code = $2, name = $3, time_zone = $4
+		WHERE id = $1 RETURNING `+lotColumns,
+			id, input.Code, input.Name, input.TimeZone))
+	})
 }
 
 func (s *Store) Delete(ctx context.Context, id string) error {
@@ -148,7 +163,7 @@ func (s *Store) ListSpaces(ctx context.Context, lotID string) ([]Space, error) {
 
 func scanLot(row interface{ Scan(...any) error }) (Lot, error) {
 	var lot Lot
-	err := row.Scan(&lot.ID, &lot.Code, &lot.Name, &lot.TimeZone, &lot.CreatedAt)
+	err := row.Scan(&lot.ID, &lot.Code, &lot.Name, &lot.TimeZone, &lot.Currency, &lot.CreatedAt)
 	return lot, lotError(err)
 }
 

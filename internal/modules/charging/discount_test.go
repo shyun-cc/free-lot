@@ -20,8 +20,14 @@ func TestDiscount(t *testing.T) {
 		{"different lot", func(_ *Policy, _ *Session, o *SettledOrder) { o.LotID = "LOT-B" }, 0},
 		{"different plate", func(_ *Policy, _ *Session, o *SettledOrder) { o.Plate = "OTHER" }, 0},
 		{"missing order ID", func(_ *Policy, _ *Session, o *SettledOrder) { o.ID = " " }, 0},
-		{"order started before entry", func(_ *Policy, _ *Session, o *SettledOrder) { o.StartedAt = start.Add(-time.Second) }, 0},
-		{"order ended after exit", func(_ *Policy, _ *Session, o *SettledOrder) { o.FinishedAt = start.Add(61 * time.Minute) }, 0},
+		{"order started before entry", func(_ *Policy, _ *Session, o *SettledOrder) { o.StartedAt = start.Add(-time.Second) }, 30},
+		{"order ended after exit", func(_ *Policy, _ *Session, o *SettledOrder) { o.FinishedAt = start.Add(61 * time.Minute) }, 30},
+		{"ends at entry", func(_ *Policy, _ *Session, o *SettledOrder) {
+			o.StartedAt, o.FinishedAt = start.Add(-time.Minute), start
+		}, 0},
+		{"starts at exit", func(_ *Policy, s *Session, o *SettledOrder) {
+			o.StartedAt, o.FinishedAt = s.ExitedAt, s.ExitedAt.Add(time.Minute)
+		}, 0},
 		{"empty order duration", func(_ *Policy, _ *Session, o *SettledOrder) { o.FinishedAt = o.StartedAt }, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
