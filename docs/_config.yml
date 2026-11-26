@@ -1,0 +1,6 @@
+title: 自由泊
+description: 自由泊用户使用手册
+lang: zh-CN
+theme: jekyll-theme-cayman
+plugins:
+  - jekyll-relative-links

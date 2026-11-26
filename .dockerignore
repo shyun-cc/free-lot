@@ -1,0 +1,5 @@
+.git
+.env
+.env.*
+free-lot
+coverage.out
