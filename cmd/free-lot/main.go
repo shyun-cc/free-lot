@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -12,6 +11,7 @@ import (
 	"time"
 
 	"github.com/gogf/gf/v2/net/ghttp"
+	"github.com/gogf/gf/v2/os/glog"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/shyun-cc/shw-gf-lib/migrate"
 
@@ -20,15 +20,22 @@ import (
 )
 
 func main() {
-	if err := run(os.Args[1:]); err != nil {
-		log.Fatal(err)
+	ctx := setupLogging(context.Background())
+	if err := run(ctx, os.Args[1:]); err != nil {
+		glog.Errorf(ctx, "free-lot: %v", err)
+		os.Exit(1)
 	}
 }
 
-func run(args []string) error {
+func run(ctx context.Context, args []string) error {
 	if len(args) > 1 || (len(args) == 1 && args[0] != "serve" && args[0] != "migrate") {
 		return errors.New("usage: free-lot [serve|migrate]")
 	}
+	command := "serve"
+	if len(args) == 1 {
+		command = args[0]
+	}
+	glog.Info(ctx, "starting free-lot", "command", command)
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
 		return errors.New("DATABASE_URL is required")
@@ -39,8 +46,8 @@ func run(args []string) error {
 	}
 	defer db.Close()
 
-	if len(args) == 1 && args[0] == "migrate" {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	if command == "migrate" {
+		ctx, cancel := context.WithTimeout(ctx, time.Minute)
 		defer cancel()
 		migrator, err := migrate.New(migrate.Config{
 			FS: migrations.Files, Dialect: migrate.DialectPostgres,

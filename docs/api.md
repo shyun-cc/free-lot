@@ -19,6 +19,8 @@ title: API 使用手册
 
 凭据在部署时配置，见[部署指南](deployment.md)。缺少有效凭据返回 HTTP 401，超出权限范围返回 403。资源不存在或属于另一个车场时，按当前车场查询会返回 404。业务状态冲突返回 409。
 
+API 错误响应返回 `error` 和 `traceId`。数据库不可用时，`GET /health` 返回 HTTP 503，响应含 `status: "unavailable"` 和 `traceId`。可用 `traceId` 查询服务器日志中相同的 `id`。响应头 `Trace-ID` 也提供该值。
+
 ## 车场与档案
 
 管理员用 `POST /api/v1/lots` 创建车场，提交 `code`、`name`、IANA 时区 `timeZone` 及可选的三字母 `currency`。币种默认 `CNY`，创建后固定。`GET /api/v1/lots` 列出车场，`GET /api/v1/lots/{lotId}` 查询详情。管理员也可在详情路径用 `PUT` 更新车场或用 `DELETE` 删除空车场。

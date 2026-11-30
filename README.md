@@ -29,6 +29,8 @@ go run ./cmd/free-lot migrate
 go run ./cmd/free-lot serve
 ```
 
+`serve` 和 `migrate` 从首条日志起输出单行 JSON。API 错误响应的 `traceId` 对应日志中的 `id`。
+
 安装 Node.js 24 后，在 `web/` 执行 `npm ci` 和 `npm run dev`。开发服务器将 `/api` 转发到本机 8080 端口。前端检查为 `npm run lint`、`npm run typecheck` 和 `npm run build`。直接运行 Go 服务并提供生产页面时，将 `FREE_LOT_WEB_DIR` 指向构建生成的 `web/dist` 绝对路径。
 
 运行 `go vet ./...` 和 `go test ./...`。使用临时 PostgreSQL 18 数据库并设置 `FREE_LOT_TEST_DATABASE_URL` 后，测试还会覆盖数据库集成场景。
