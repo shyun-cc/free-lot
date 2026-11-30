@@ -7,12 +7,15 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"log"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/gogf/gf/v2/net/ghttp"
+	"github.com/gogf/gf/v2/os/glog"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/shyun-cc/shw-gf-lib/middleware"
+	"github.com/shyun-cc/shw-gf-lib/tracex"
 	"github.com/shyun-cc/shw-gf-lib/uuidutil"
 
 	"github.com/shyun-cc/free-lot/internal/dbutil"
@@ -28,6 +31,13 @@ type api struct {
 }
 
 func (a api) bind(server *ghttp.Server) {
+	server.BindMiddleware("/api/v1/*", middleware.Trace, recoverAPI)
+	server.BindMiddleware("/health", middleware.Trace)
+	server.BindStatusHandler(http.StatusNotFound, func(r *ghttp.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/v1/") && r.Response.BufferLength() == 0 {
+			writeError(r, http.StatusNotFound, "not found")
+		}
+	})
 	server.BindHandler("GET:/health", a.health)
 	server.BindHandler("GET:/api/v1/lots", a.access.require(a.listLots))
 	server.BindHandler("POST:/api/v1/lots", a.access.require(a.createLot))
@@ -43,7 +53,7 @@ func (a api) health(r *ghttp.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	defer cancel()
 	if err := a.db.PingContext(ctx); err != nil {
-		writeJSON(r, http.StatusServiceUnavailable, map[string]string{"status": "unavailable"})
+		writeFailure(r, http.StatusServiceUnavailable, map[string]string{"status": "unavailable"}, "database unavailable", "cause", err.Error())
 		return
 	}
 	writeJSON(r, http.StatusOK, map[string]string{"status": "ok"})
@@ -108,7 +118,7 @@ func (a api) listSpaces(r *ghttp.Request) {
 func readLotID(r *ghttp.Request) (string, bool) {
 	id, err := uuidutil.Empty(r.GetRouter("lotID").String()).ParsePtr()
 	if err != nil || id == nil {
-		writeJSON(r, http.StatusBadRequest, map[string]string{"error": "invalid lot ID"})
+		writeError(r, http.StatusBadRequest, "invalid lot ID")
 		return "", false
 	}
 	return id.String(), true
@@ -119,7 +129,7 @@ func readJSON[T any](r *ghttp.Request) (T, bool) {
 	decoder := json.NewDecoder(bytes.NewReader(r.GetBody()))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&input); err != nil || input == nil || decoder.Decode(new(json.RawMessage)) != io.EOF {
-		writeJSON(r, http.StatusBadRequest, map[string]string{"error": "invalid JSON body"})
+		writeError(r, http.StatusBadRequest, "invalid JSON body")
 		var zero T
 		return zero, false
 	}
@@ -140,15 +150,40 @@ func writeResult(r *ghttp.Request, status int, value any, err error) {
 	case err == nil:
 		writeJSON(r, status, value)
 	case errors.Is(err, parking.ErrInvalidLot), errors.Is(err, dbutil.ErrInvalid):
-		writeJSON(r, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		writeError(r, http.StatusBadRequest, err.Error())
 	case errors.Is(err, parking.ErrNotFound), errors.Is(err, sql.ErrNoRows):
-		writeJSON(r, http.StatusNotFound, map[string]string{"error": err.Error()})
+		writeError(r, http.StatusNotFound, err.Error())
 	case errors.Is(err, parking.ErrConflict), errors.Is(err, dbutil.ErrConflict):
-		writeJSON(r, http.StatusConflict, map[string]string{"error": err.Error()})
+		writeError(r, http.StatusConflict, err.Error())
 	default:
-		log.Printf("parking request failed: %v", err)
-		writeJSON(r, http.StatusInternalServerError, map[string]string{"error": "internal server error"})
+		writeError(r, http.StatusInternalServerError, "internal server error", "cause", err.Error())
 	}
+}
+
+func recoverAPI(r *ghttp.Request) {
+	r.Middleware.Next()
+	if r.GetError() != nil {
+		r.SetError(nil)
+		r.Response.ClearBuffer()
+		writeError(r, http.StatusInternalServerError, "internal server error", "handlerPanic", true)
+	}
+}
+
+func writeError(r *ghttp.Request, status int, message string, fields ...any) {
+	writeFailure(r, status, map[string]string{"error": message}, message, fields...)
+}
+
+func writeFailure(r *ghttp.Request, status int, body map[string]string, message string, fields ...any) {
+	ctx, traceID := tracex.Ensure(r.Context())
+	r.SetCtx(ctx)
+	values := append([]any{message, "status", status, "method", r.Method}, fields...)
+	if status >= http.StatusInternalServerError {
+		glog.Error(ctx, values...)
+	} else {
+		glog.Warning(ctx, values...)
+	}
+	body["traceId"] = traceID
+	writeJSON(r, status, body)
 }
 
 func writeJSON(r *ghttp.Request, status int, value any) {

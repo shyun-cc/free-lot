@@ -29,6 +29,8 @@ go run ./cmd/free-lot migrate
 go run ./cmd/free-lot serve
 ```
 
+`serve` and `migrate` emit single-line JSON from the first log entry. The `traceId` in an API error response matches its log entry's `id`.
+
 Install Node.js 24 and run `npm ci` and `npm run dev` from `web/`. The development server proxies `/api` to local port 8080. Run `npm run lint`, `npm run typecheck`, and `npm run build` for frontend checks. To serve the production pages from a standalone Go process, set `FREE_LOT_WEB_DIR` to the absolute path of the built `web/dist` directory.
 
 Run `go vet ./...` and `go test ./...`. To include PostgreSQL integration tests, point `FREE_LOT_TEST_DATABASE_URL` at a disposable PostgreSQL 18 database.

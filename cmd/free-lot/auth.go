@@ -83,7 +83,7 @@ func (a access) authenticate(r *ghttp.Request) (credential, bool) {
 		}
 	}
 	r.Response.Header().Set("WWW-Authenticate", "Bearer")
-	writeJSON(r, http.StatusUnauthorized, map[string]string{"error": "valid bearer credential required"})
+	writeError(r, http.StatusUnauthorized, "valid bearer credential required")
 	return credential{}, false
 }
 
@@ -92,7 +92,7 @@ func (c credential) allows(lot string, roles ...role) bool {
 }
 
 func forbidden(r *ghttp.Request) {
-	writeJSON(r, http.StatusForbidden, map[string]string{"error": "access denied"})
+	writeError(r, http.StatusForbidden, "access denied")
 }
 
 func (a access) require(handle func(*ghttp.Request), roles ...role) func(*ghttp.Request) {
